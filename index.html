@@ -341,7 +341,16 @@ canvas.pi-graph { background: #f8f0ee; display: block; width: 100%; }
 #word-head { font-size: 13px; margin-bottom: 8px; }
 #word-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 12px; }
 #word-controls select { font-size: 12px; padding: 3px; }
-#alert-btn { font-size: 12px; padding: 5px 10px; border-radius: 4px; border: 1px solid var(--border-in); background: var(--bg-input); color: var(--text); cursor: pointer; }
+#alert-bar { display: none; align-items: center; gap: 12px; margin: 4px 0 10px; }
+#alert-bar.visible { display: flex; }
+#alert-btn { font-size: 15px; font-weight: bold; padding: 10px 16px; border-radius: 6px; border: 2px solid #c98a00; background: #ffe7a3; color: #4a3300; cursor: pointer; }
+#alert-btn:hover { filter: brightness(1.04); }
+#alert-btn.done { border-color: #3a8a55; background: #dff3e5; color: #1d5a33; cursor: default; }
+#alert-hint { font-size: 12px; color: var(--text-muted); max-width: 420px; }
+#lock-note { display: none; font-size: 11px; line-height: 1.3; text-align: center; color: #b07800; font-weight: bold; }
+#lock-note.visible { display: block; }
+.channel-panel.locked { opacity: .55; }
+.channel-panel.locked select, .channel-panel.locked button { cursor: not-allowed; }
 #word-table { border-collapse: collapse; width: 100%; max-width: 900px; }
 #word-table td { padding: 3px 6px; border-bottom: 1px solid var(--border-cell); font-size: 13px; vertical-align: middle; }
 .wp-n { width: 24px; color: var(--text-dim); }
@@ -436,6 +445,7 @@ canvas.pi-graph { background: #f8f0ee; display: block; width: 100%; }
     </select>
     <button id="present-btn">Present List</button>
     <button id="instruct-btn" style="display:none">🗣 Instruct patient</button>
+    <div id="lock-note">🔒 Settings locked while a list is running.<br>Save or cancel the list to change them.</div>
     <div style="font-size:10px;color:#666;text-align:center;margin-top:4px">List <span id="list-count">0</span> presented</div>
   </div>
 
@@ -471,8 +481,11 @@ canvas.pi-graph { background: #f8f0ee; display: block; width: 100%; }
 <!-- Full simulation: word by word -->
 <div id="word-panel">
   <div id="word-head"></div>
+  <div id="alert-bar">
+    <button id="alert-btn"></button>
+    <span id="alert-hint"></span>
+  </div>
   <div id="word-controls">
-    <button id="alert-btn">🔔 Alert patient (“Ready…”)</button>
     <label>Patient voice</label>
     <select id="voice-select"></select>
     <select id="browser-voice-select"></select>
@@ -1004,6 +1017,7 @@ const WORD_POINTS = [0, 3, 7, 10];              // phonemes correct → points
 const HF_CONSONANTS = new Set(['s','z','f','v','θ','ð','ʃ','ʒ','tʃ','dʒ','t','k','p','h']);
 const NO_GUESS_REPLIES = ["don't know", "I don't know", 'not sure'];
 const MISSED_REPLIES = ['what was that?', 'sorry?', 'pardon?'];
+const WHAT_TO_DO = 'What do you want me to do?';
 
 function cvcSlug(w) { return w.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 function pickWeighted(items, weightOf, rand) {
@@ -1119,7 +1133,7 @@ function wordResponse(word, k, opts = {}, rand = Math.random) {
 function parseInstructions(text) {
   const t = (text || '').toLowerCase();
   return {
-    repeat: /repeat|say (it|them|each|the words?|what you hear)|copy|back to me/.test(t),
+    repeat: /repeat|say (it|them|each|the words?|what you hear(d)?|it back|them back)|tell me (the word|what you hear(d)?|what (the word|it) (is|was))|copy|back to me|echo/.test(t),
     guess: /guess|best attempt|have a go|best try|whatever you (hear|think)|part of|parts? of|bits?|even if (you('| a)re )?(not sure|unsure)|any sounds?|half a word|don't worry if/.test(t),
   };
 }
@@ -1273,8 +1287,24 @@ async function presentWord(i) {
   const L = state.activeList;
   if (!L) return;
   ensureResponses();
+  // Not told what to do: the first word of the list gets "What do you want me to do?"
+  if (!state.instructions.repeat && L.askedWhatAt == null) {
+    L.askedWhatAt = i;
+    L.responses[i] = { word: L.responses[i].word, k: 0, points: 0, plannedK: L.responses[i].plannedK,
+      response: { text: WHAT_TO_DO, kind: 'confused' }, reason: 'not told what to do', retry: L.responses[i] };
+  }
+  // Once instructed, that word gets its real answer when presented again
+  if (L.responses[i].response.kind === 'confused' && state.instructions.repeat) {
+    L.responses[i] = L.responses[i].retry;
+    if (!L.responses[i].reason) L.responses[i].reason = 'answered when presented again after instructions';
+  }
   // A word missed before the alert gets a real answer once the patient is alerted
-  if (L.responses[i].response.kind === 'missed' && L.responses[i].retry) L.responses[i] = L.responses[i].retry;
+  if (L.responses[i].response.kind === 'missed' && L.alerted) {
+    const patient = getCurrentPatient();
+    const r = L.responses[i];
+    L.responses[i] = wordResponse(r.word, r.plannedK, { guessInstructed: state.instructions.guess, guessing: (patient && patient.guessing) || 'normal' });
+    L.responses[i].reason = L.responses[i].reason || 'answered when presented again after the alert';
+  }
   L.presented[i]++;
   const row = document.querySelector(`#word-rows tr[data-i="${i}"]`);
   const status = row.querySelector('.wp-status');
@@ -1291,22 +1321,32 @@ async function presentWord(i) {
   renderWordPanelFooter();
 }
 
+function renderAlertButton() {
+  const L = state.activeList; if (!L) return;
+  const btn = document.getElementById('alert-btn');
+  btn.classList.toggle('done', L.alerted);
+  btn.textContent = L.alerted ? '✓ Patient alerted' : '🔔 Say: “OK, get ready – I’m about to start now”';
+  document.getElementById('alert-hint').textContent = L.alerted
+    ? 'If a word was missed before you alerted the patient, present it again.'
+    : 'Alert the patient before the first word of every list, or they may miss the start. You can still alert them part-way through and present missed words again.';
+}
+
+// While a list is running its set-up (ear, level, masking, list) is fixed: the
+// list was started with these settings. Lock the controls so that is visible.
+function setListControlsLocked(locked) {
+  ['ch1-transducer', 'ch1-input', 'ch1-up', 'ch1-down', 'ch2-transducer', 'ch2-up', 'ch2-down', 'masking-on-btn', 'patient-select', 'mode-select']
+    .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = locked; });
+  document.getElementById('ch1-panel').classList.toggle('locked', locked);
+  document.getElementById('ch2-panel').classList.toggle('locked', locked);
+  document.getElementById('lock-note').classList.toggle('visible', locked);
+  document.getElementById('present-btn').textContent = state.mode === 'full' ? (locked ? 'Restart List' : 'Start List') : 'Present List';
+}
+
 function alertPatient() {
   const L = state.activeList;
   if (!L) return;
-  L.alerted = true;
-  // Words missed because the patient wasn't ready can now be presented again
-  if (L.responses) {
-    const patient = getCurrentPatient();
-    L.responses.forEach((r, i) => {
-      if (r.response.kind === 'missed' && !r.retry) {
-        r.retry = wordResponse(r.word, r.plannedK, { guessInstructed: state.instructions.guess, guessing: (patient && patient.guessing) || 'normal' });
-        r.retry.reason = r.retry.reason || 'answered when presented again after the alert';
-      }
-    });
-  }
-  document.getElementById('alert-btn').classList.add('done');
-  document.getElementById('alert-btn').textContent = '🔔 Patient alerted';
+  L.alerted = true;   // words missed before this get a real answer when presented again
+  renderAlertButton();
 }
 
 function openInstructions() {
@@ -1389,7 +1429,7 @@ function cancelList() {
   renderWordPanel();
 }
 
-const KIND_LABEL = { correct: '', substitution: 'substitution', omission: 'omission', partial: 'partial', wrong: 'wrong word', none: 'no response', pardon: 'asked pardon', withheld: 'declined to guess', missed: 'not ready' };
+const KIND_LABEL = { confused: 'asked what to do', correct: '', substitution: 'substitution', omission: 'omission', partial: 'partial', wrong: 'wrong word', none: 'no response', pardon: 'asked pardon', withheld: 'declined to guess', missed: 'not ready' };
 
 function renderWordPanel() {
   const panel = document.getElementById('word-panel');
@@ -1400,7 +1440,8 @@ function renderWordPanel() {
   const head = document.getElementById('word-head');
   const body = document.getElementById('word-rows');
   const review = document.getElementById('word-review');
-  document.getElementById('alert-btn').style.display = L ? '' : 'none';
+  document.getElementById('alert-bar').classList.toggle('visible', !!L);
+  setListControlsLocked(!!L);
   if (!L) {
     head.textContent = 'Choose the ear, level, masking and CVC list, then press Start List.';
     body.innerHTML = '';
@@ -1411,9 +1452,7 @@ function renderWordPanel() {
   review.innerHTML = '';
   const P = L.pres;
   head.innerHTML = `<strong>CVC List ${L.listNo}</strong> — ${P.ear} ${P.transducer}, ${P.level} dB HL${P.masking !== '--' ? `, masking ${P.masking} dB HL` : ''}. Present each word, write what the patient said, then score it.`;
-  const alertBtn = document.getElementById('alert-btn');
-  alertBtn.classList.toggle('done', L.alerted);
-  alertBtn.textContent = L.alerted ? '🔔 Patient alerted' : '🔔 Alert patient (“Ready…”)';
+  renderAlertButton();
   const words = window.CVC_DATA.lists[L.listNo - 1];
   body.innerHTML = words.map((w, i) => `
     <tr data-i="${i}">
