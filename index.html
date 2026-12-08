@@ -1093,19 +1093,26 @@ function buildListResponses(listNo, target, opts = {}, rand = Math.random) {
       k = 0; reason = 'not alerted before the list';
       return { word, k, points: 0, response: { text: MISSED_REPLIES[Math.floor(rand() * 3)], kind: 'missed' }, reason, plannedK: ks[i] };
     }
-    if (k === 1 || k === 2) {
-      // Partial perception. Without an instruction to guess, unsure words are withheld.
-      let pWithhold = 0;
-      if (!guessInstructed) pWithhold = k === 1 ? 1 : 0.5;
-      else if (reluctant) pWithhold = k === 1 ? 0.6 : 0.3;
-      if (rand() < pWithhold) {
-        return { word, k: 0, points: 0, plannedK: ks[i],
-          response: { text: NO_GUESS_REPLIES[Math.floor(rand() * NO_GUESS_REPLIES.length)], kind: 'withheld' },
-          reason: guessInstructed ? 'reluctant guesser' : 'not told to guess' };
-      }
-    }
-    return { word, k, points: WORD_POINTS[k], response: responseFor(word, k, rand), reason, plannedK: ks[i] };
+    return wordResponse(word, k, opts, rand);
   });
+}
+
+// One word's reply when the patient is ready: the planned phoneme count k, unless an
+// unsure (partial) word is withheld because the patient wasn't told to guess.
+function wordResponse(word, k, opts = {}, rand = Math.random) {
+  const guessInstructed = !!opts.guessInstructed;
+  const reluctant = opts.guessing === 'reluctant';
+  if (k === 1 || k === 2) {
+    let pWithhold = 0;
+    if (!guessInstructed) pWithhold = k === 1 ? 1 : 0.5;
+    else if (reluctant) pWithhold = k === 1 ? 0.6 : 0.3;
+    if (rand() < pWithhold) {
+      return { word, k: 0, points: 0, plannedK: k,
+        response: { text: NO_GUESS_REPLIES[Math.floor(rand() * NO_GUESS_REPLIES.length)], kind: 'withheld' },
+        reason: guessInstructed ? 'reluctant guesser' : 'not told to guess' };
+    }
+  }
+  return { word, k, points: WORD_POINTS[k], response: responseFor(word, k, rand), reason: '', plannedK: k };
 }
 
 // What the patient was told: plain text, matched by keywords (no AI).
@@ -1266,6 +1273,8 @@ async function presentWord(i) {
   const L = state.activeList;
   if (!L) return;
   ensureResponses();
+  // A word missed before the alert gets a real answer once the patient is alerted
+  if (L.responses[i].response.kind === 'missed' && L.responses[i].retry) L.responses[i] = L.responses[i].retry;
   L.presented[i]++;
   const row = document.querySelector(`#word-rows tr[data-i="${i}"]`);
   const status = row.querySelector('.wp-status');
@@ -1285,8 +1294,17 @@ async function presentWord(i) {
 function alertPatient() {
   const L = state.activeList;
   if (!L) return;
-  if (L.presented.some(n => n > 0)) { alert('The list has already started.'); return; }
   L.alerted = true;
+  // Words missed because the patient wasn't ready can now be presented again
+  if (L.responses) {
+    const patient = getCurrentPatient();
+    L.responses.forEach((r, i) => {
+      if (r.response.kind === 'missed' && !r.retry) {
+        r.retry = wordResponse(r.word, r.plannedK, { guessInstructed: state.instructions.guess, guessing: (patient && patient.guessing) || 'normal' });
+        r.retry.reason = r.retry.reason || 'answered when presented again after the alert';
+      }
+    });
+  }
   document.getElementById('alert-btn').classList.add('done');
   document.getElementById('alert-btn').textContent = '🔔 Patient alerted';
 }
