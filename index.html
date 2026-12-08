@@ -331,6 +331,39 @@ canvas.pi-graph { background: #f8f0ee; display: block; width: 100%; }
   #print-area img { width: 100%; border: 1px solid #ccc; }
   @page { margin: 1.5cm; }
 }
+
+/* ── Full simulation (word-by-word) ── */
+#mode-select { width: 140px; font-size: 11px; padding: 3px; }
+#instruct-btn { width: 140px; font-size: 11px; padding: 5px; border-radius: 4px; border: 1px solid var(--border-in); background: var(--bg-input); color: var(--text); cursor: pointer; }
+#instruct-btn.done, #alert-btn.done { border-color: #3a8a55; color: #3a8a55; }
+#word-panel { display: none; padding: 10px 14px; background: var(--bg-panel); border-bottom: 1px solid var(--border); color: var(--text); }
+#word-panel.visible { display: block; }
+#word-head { font-size: 13px; margin-bottom: 8px; }
+#word-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 12px; }
+#word-controls select { font-size: 12px; padding: 3px; }
+#alert-btn { font-size: 12px; padding: 5px 10px; border-radius: 4px; border: 1px solid var(--border-in); background: var(--bg-input); color: var(--text); cursor: pointer; }
+#word-table { border-collapse: collapse; width: 100%; max-width: 900px; }
+#word-table td { padding: 3px 6px; border-bottom: 1px solid var(--border-cell); font-size: 13px; vertical-align: middle; }
+.wp-n { width: 24px; color: var(--text-dim); }
+.wp-word { min-width: 96px; padding: 6px 10px; font-size: 15px; font-weight: bold; border-radius: 4px; border: 2px solid var(--border-in); background: var(--present-bg); color: var(--present-fg); cursor: pointer; }
+.wp-word:disabled { opacity: .5; }
+.wp-status { width: 110px; font-size: 11px; color: var(--text-dim); }
+.wp-heard { width: 100%; min-width: 140px; padding: 5px; font-size: 14px; background: var(--bg-input); color: var(--text); border: 1px solid var(--border-in); border-radius: 3px; }
+.wp-rates { white-space: nowrap; }
+.wp-rate { padding: 4px 8px; margin-right: 2px; font-size: 12px; border-radius: 3px; border: 1px solid var(--border-in); background: var(--bg-input); color: var(--text); cursor: pointer; }
+.wp-rate.on { background: #2d6a9f; color: #fff; border-color: #2d6a9f; }
+.wp-pts { width: 34px; text-align: right; font-weight: bold; }
+#word-foot { display: flex; gap: 12px; align-items: center; margin-top: 8px; font-size: 13px; max-width: 900px; }
+#word-foot button { padding: 6px 12px; font-size: 13px; border-radius: 4px; cursor: pointer; }
+#word-foot button:disabled { opacity: .5; cursor: default; }
+.wp-tip { font-size: 11px; color: #b07800; }
+.wp-saved { font-size: 13px; margin: 4px 0 6px; }
+.wp-review-table { border-collapse: collapse; font-size: 12px; max-width: 900px; width: 100%; }
+.wp-review-table th, .wp-review-table td { padding: 3px 6px; border-bottom: 1px solid var(--border-cell); text-align: left; }
+.wp-review-table tr.wp-miss td { background: rgba(255, 170, 0, .18); }
+.wp-why { color: var(--text-dim); }
+#instruct-modal { background: var(--bg-panel); border: 1px solid var(--border-in); border-radius: 6px; padding: 24px; width: min(520px, 92vw); color: var(--text); }
+#instruct-modal textarea { width: 100%; height: 110px; margin: 10px 0; padding: 8px; font-size: 14px; background: var(--bg-input); color: var(--text); border: 1px solid var(--border-in); border-radius: 4px; }
 </style>
 </head>
 <body>
@@ -364,10 +397,18 @@ canvas.pi-graph { background: #f8f0ee; display: block; width: 100%; }
       </select>
       <label style="margin-left:12px">Input</label>
       <select id="ch1-input">
-        <option value="1">Wavefile 1</option>
-        <option value="2">Wavefile 2</option>
-        <option value="3">Wavefile 3</option>
-        <option value="4">Wavefile 4</option>
+        <option value="1">CVC List 1</option>
+        <option value="2">CVC List 2</option>
+        <option value="3">CVC List 3</option>
+        <option value="4">CVC List 4</option>
+        <option value="5">CVC List 5</option>
+        <option value="6">CVC List 6</option>
+        <option value="7">CVC List 7</option>
+        <option value="8">CVC List 8</option>
+        <option value="9">CVC List 9</option>
+        <option value="10">CVC List 10</option>
+        <option value="11">CVC List 11</option>
+        <option value="12">CVC List 12</option>
       </select>
     </div>
     <div class="level-row">
@@ -389,7 +430,12 @@ canvas.pi-graph { background: #f8f0ee; display: block; width: 100%; }
   <div id="center-strip">
     <div class="masking-req-badge" id="masking-required-badge"></div>
     <div class="masking-req-badge" id="masking-sufficient-badge"></div>
+    <select id="mode-select" title="Simulation level">
+      <option value="quick">Score only</option>
+      <option value="full">Full simulation</option>
+    </select>
     <button id="present-btn">Present List</button>
+    <button id="instruct-btn" style="display:none">🗣 Instruct patient</button>
     <div style="font-size:10px;color:#666;text-align:center;margin-top:4px">List <span id="list-count">0</span> presented</div>
   </div>
 
@@ -422,17 +468,32 @@ canvas.pi-graph { background: #f8f0ee; display: block; width: 100%; }
   </div>
 </div>
 
+<!-- Full simulation: word by word -->
+<div id="word-panel">
+  <div id="word-head"></div>
+  <div id="word-controls">
+    <button id="alert-btn">🔔 Alert patient (“Ready…”)</button>
+    <label>Patient voice</label>
+    <select id="voice-select"></select>
+    <select id="browser-voice-select"></select>
+    <span id="voice-lock" style="font-size:11px;color:var(--text-dim)"></span>
+  </div>
+  <table id="word-table"><tbody id="word-rows"></tbody></table>
+  <div id="word-foot"></div>
+  <div id="word-review"></div>
+</div>
+
 <!-- Results table -->
 <div id="table-section">
   <table id="results-table">
     <thead>
       <tr>
-        <th>#</th><th>Ear</th><th>Transducer</th><th>Level (dB HL)</th>
+        <th>#</th><th>Ear</th><th>Transducer</th><th>List</th><th>Level (dB HL)</th>
         <th>Masking (dB HL)</th><th>Score</th><th id="notes-th">Notes</th>
       </tr>
     </thead>
     <tbody id="results-body">
-      <tr><td colspan="7" style="color:#555;font-style:italic">No presentations yet</td></tr>
+      <tr><td colspan="8" style="color:#555;font-style:italic">No presentations yet</td></tr>
     </tbody>
   </table>
 </div>
@@ -501,6 +562,18 @@ canvas.pi-graph { background: #f8f0ee; display: block; width: 100%; }
   </div>
 </div>
 
+<div class="modal-overlay hidden" id="instruct-overlay">
+  <div id="instruct-modal">
+    <h2 style="font-size:16px">Instruct the patient</h2>
+    <p style="font-size:12px;color:var(--text-muted);margin-top:6px">Type what you would say to the patient before the test.</p>
+    <textarea id="instruct-text" placeholder="e.g. You'll hear some words…"></textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn-secondary" id="instruct-cancel-btn">Cancel</button>
+      <button class="btn-primary" id="instruct-ok-btn">Say it</button>
+    </div>
+  </div>
+</div>
+
 <!-- ══════════ ADMIN PANEL ══════════ -->
 <div id="admin-panel" class="hidden">
   <div id="admin-header">
@@ -533,6 +606,17 @@ canvas.pi-graph { background: #f8f0ee; display: block; width: 100%; }
       <div class="name-row">
         <label>Name:</label>
         <input type="text" id="edit-name" placeholder="Patient name">
+        <label style="margin-left:14px">Voice (full simulation):</label>
+        <select id="edit-voice">
+          <option value="">Student chooses</option>
+          <option value="female">Recorded – female (fixed)</option>
+          <option value="male">Recorded – male (fixed)</option>
+        </select>
+        <label style="margin-left:14px">Guessing:</label>
+        <select id="edit-guessing">
+          <option value="normal">Guesses when told to</option>
+          <option value="reluctant">Reluctant guesser</option>
+        </select>
       </div>
       <div class="ears-row">
         <!-- Right ear -->
@@ -607,6 +691,7 @@ canvas.pi-graph { background: #f8f0ee; display: block; width: 100%; }
   </div>
 </div>
 
+<script src="cvc-words.js"></script>
 <script>
 // ═══════════════════════════════════════════════════════════
 //  CONSTANTS & STATE
@@ -837,23 +922,17 @@ function checkMasking() {
 //  PRESENT LIST
 // ═══════════════════════════════════════════════════════════
 
-function presentList() {
-  const nameInput = document.getElementById('student-name');
-  if (!nameInput.value.trim()) {
-    alert('Please enter your name first.');
-    nameInput.focus();
-    return;
-  }
+// Score for the current set-up (ear, level, masking): the snapped PI-curve value,
+// or the better ear's value when cross-hearing is not masked out.
+function computePresentation() {
   const patient = getCurrentPatient();
-  if (!patient) { alert('Please select a patient first.'); return; }
-
   const ch1Info = getTransducerInfo(state.ch1.transducer);
   const testEarKey = ch1Info.ear === 'Right' ? 'rightEar' : 'leftEar';
   const nonTestEarKey = ch1Info.ear === 'Right' ? 'leftEar' : 'rightEar';
   const testEarData = patient[testEarKey];
   const nonTestEarData = patient[nonTestEarKey];
 
-  const { required, applied, sufficientMasking, mismatch, crossover } = checkMasking();
+  const { required, applied, sufficientMasking, crossover } = checkMasking();
   const PL = state.ch1.level;
 
   const testCurve = buildPICurve(testEarData);
@@ -886,22 +965,461 @@ function presentList() {
       notes = 'Masked';
     }
   }
+  return { ear: ch1Info.ear, transducer: ch1Info.type, level: PL, masking: maskingDisplay, score, notes, rowClass };
+}
 
-  state.presentations.push({
-    ear: ch1Info.ear,
-    transducer: ch1Info.type,
-    level: PL,
-    masking: maskingDisplay,
-    score,
-    notes,
-    rowClass
-  });
+function presentList() {
+  if (state.mode === 'full') { startList(); return; }
+  const nameInput = document.getElementById('student-name');
+  if (!nameInput.value.trim()) {
+    alert('Please enter your name first.');
+    nameInput.focus();
+    return;
+  }
+  const patient = getCurrentPatient();
+  if (!patient) { alert('Please select a patient first.'); return; }
+
+  const pres = computePresentation();
+  pres.list = currentListNo();
+  pres.mode = 'quick';
+  state.presentations.push(pres);
+  advanceListSelect();
 
   state.timer.seconds += 60;
   updateTimerDisplay();
   renderTable();
   updateMaskingBadge();
   if (state.showGraphs) drawGraphs();
+}
+
+// ═══════════════════════════════════════════════════════════
+//  CVC WORD-BY-WORD SIMULATION (Full simulation mode)
+//  Data: cvc-words.js (window.CVC_DATA). Responses are looked up,
+//  not generated by AI. The list's true score is the same snapped
+//  PI-curve score that Score-only mode gives, then lowered by the
+//  patient's guessing behaviour and by an un-alerted first word.
+// ═══════════════════════════════════════════════════════════
+const WORD_POINTS = [0, 3, 7, 10];              // phonemes correct → points
+const HF_CONSONANTS = new Set(['s','z','f','v','θ','ð','ʃ','ʒ','tʃ','dʒ','t','k','p','h']);
+const NO_GUESS_REPLIES = ["don't know", "I don't know", 'not sure'];
+const MISSED_REPLIES = ['what was that?', 'sorry?', 'pardon?'];
+
+function cvcSlug(w) { return w.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+function pickWeighted(items, weightOf, rand) {
+  const total = items.reduce((s, it) => s + weightOf(it), 0);
+  let r = rand() * total;
+  for (const it of items) { r -= weightOf(it); if (r <= 0) return it; }
+  return items[items.length - 1];
+}
+
+// Split a target list score (an achievable 0–100 value) into phonemes correct per word.
+// Draws per-word binomial outcomes until they add up exactly; falls back to the
+// composition closest to the binomial expectation.
+function allocateWordScores(target, rand = Math.random) {
+  const p = Math.min(0.999, Math.max(0.001, target / 100));
+  for (let attempt = 0; attempt < 4000; attempt++) {
+    const ks = [];
+    let sum = 0;
+    for (let i = 0; i < 10; i++) {
+      let k = 0;
+      for (let j = 0; j < 3; j++) if (rand() < p) k++;
+      ks.push(k); sum += WORD_POINTS[k];
+    }
+    if (sum === target) return ks;
+  }
+  // Fallback: exhaustive search over counts (n3, n2, n1, n0)
+  const expected = [0, 1, 2, 3].map(k => 10 * [1, 3, 3, 1][k] * p ** k * (1 - p) ** (3 - k));
+  let best = null, bestErr = Infinity;
+  for (let n3 = 0; n3 <= 10; n3++) for (let n2 = 0; n2 <= 10 - n3; n2++) for (let n1 = 0; n1 <= 10 - n3 - n2; n1++) {
+    if (n3 * 10 + n2 * 7 + n1 * 3 !== target) continue;
+    const n0 = 10 - n3 - n2 - n1;
+    const counts = [n0, n1, n2, n3];
+    const err = counts.reduce((s, c, k) => s + (c - expected[k]) ** 2, 0);
+    if (err < bestErr) { bestErr = err; best = counts; }
+  }
+  const ks = [];
+  best.forEach((c, k) => { for (let i = 0; i < c; i++) ks.push(k); });
+  for (let i = ks.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [ks[i], ks[j]] = [ks[j], ks[i]]; }
+  return ks;
+}
+
+// Which phoneme is wrong (2/3) or kept (1/3): vowels are robust, final and
+// high-frequency consonants are the most easily lost.
+function errorWeight(pos, phoneme) {
+  let w = pos === 'V' ? 0.4 : pos === 'I' ? 1.0 : 1.3;
+  if (pos !== 'V' && HF_CONSONANTS.has(phoneme)) w *= 1.6;
+  return w;
+}
+
+function responseFor(word, k, rand = Math.random) {
+  const d = window.CVC_DATA.words[word];
+  const ph = { I: d.p[0], V: d.p[1], F: d.p[2] };
+  if (k === 3) return { text: word, kind: 'correct' };
+  if (k === 2) {
+    const positions = ['I', 'V', 'F'].filter(pos =>
+      d.two.some(([, l]) => l === pos) || d.om.some(([, l]) => l === pos));
+    const pos = pickWeighted(positions, q => errorWeight(q, ph[q]), rand);
+    const subs = d.two.filter(([, l]) => l === pos);
+    const oms = d.om.filter(([, l]) => l === pos);
+    const useOm = oms.length && (!subs.length || rand() < 0.3);
+    const pool = useOm ? oms : subs;
+    return { text: pool[Math.floor(rand() * pool.length)][0], kind: useOm ? 'omission' : 'substitution', pos };
+  }
+  if (k === 1) {
+    const positions = ['I', 'V', 'F'].filter(pos => d.one.some(([, l]) => l === pos));
+    // kept phoneme: the most robust one is most likely to survive
+    const pos = pickWeighted(positions, q => 1 / errorWeight(q, ph[q]), rand);
+    const pool = d.one.filter(([, l]) => l === pos);
+    return { text: pool[Math.floor(rand() * pool.length)][0], kind: 'partial', pos };
+  }
+  const r = rand();
+  if (r < 0.55) return { text: d.zero[Math.floor(rand() * d.zero.length)], kind: 'wrong' };
+  if (r < 0.8) return { text: null, kind: 'none' };
+  return { text: 'pardon?', kind: 'pardon' };
+}
+
+// Build a whole list: target score, patient guessing style, instructions given, alert given.
+// Returns [{word, k, points, response:{text,kind}, reason}] for the 10 words.
+function buildListResponses(listNo, target, opts = {}, rand = Math.random) {
+  const words = window.CVC_DATA.lists[listNo - 1];
+  const ks = allocateWordScores(target, rand);
+  const guessInstructed = !!opts.guessInstructed;
+  const reluctant = opts.guessing === 'reluctant';
+  return words.map((word, i) => {
+    let k = ks[i], reason = '';
+    if (i === 0 && !opts.alerted) {
+      k = 0; reason = 'not alerted before the list';
+      return { word, k, points: 0, response: { text: MISSED_REPLIES[Math.floor(rand() * 3)], kind: 'missed' }, reason, plannedK: ks[i] };
+    }
+    if (k === 1 || k === 2) {
+      // Partial perception. Without an instruction to guess, unsure words are withheld.
+      let pWithhold = 0;
+      if (!guessInstructed) pWithhold = k === 1 ? 1 : 0.5;
+      else if (reluctant) pWithhold = k === 1 ? 0.6 : 0.3;
+      if (rand() < pWithhold) {
+        return { word, k: 0, points: 0, plannedK: ks[i],
+          response: { text: NO_GUESS_REPLIES[Math.floor(rand() * NO_GUESS_REPLIES.length)], kind: 'withheld' },
+          reason: guessInstructed ? 'reluctant guesser' : 'not told to guess' };
+      }
+    }
+    return { word, k, points: WORD_POINTS[k], response: responseFor(word, k, rand), reason, plannedK: ks[i] };
+  });
+}
+
+// What the patient was told: plain text, matched by keywords (no AI).
+function parseInstructions(text) {
+  const t = (text || '').toLowerCase();
+  return {
+    repeat: /repeat|say (it|them|each|the words?|what you hear)|copy|back to me/.test(t),
+    guess: /guess|best attempt|have a go|best try|whatever you (hear|think)|part of|parts? of|bits?|even if (you('| a)re )?(not sure|unsure)|any sounds?|half a word|don't worry if/.test(t),
+  };
+}
+
+// ── Full-simulation UI ──────────────────────────────────────
+const VOICE_LABELS = { female: 'Recorded – female', male: 'Recorded – male', browser: 'Browser voice (accents vary)' };
+state.mode = 'quick';
+state.instructions = { text: '', repeat: false, guess: false, given: false };
+state.activeList = null;   // { listNo, pres, responses, ratings:[], heard:[], presented:[], alerted, encouragedAt }
+state.lastReview = null;
+state.voice = 'browser';
+state.browserVoiceURI = '';
+
+function currentListNo() { return parseInt(state.ch1.input, 10) || 1; }
+
+function usedLists(ear) {
+  return new Set(state.presentations.filter(p => p.ear === ear && p.list).map(p => p.list));
+}
+
+function advanceListSelect() {
+  const ear = getTransducerInfo(state.ch1.transducer).ear;
+  const used = usedLists(ear);
+  let n = currentListNo();
+  for (let i = 1; i <= 12; i++) { const c = ((n - 1 + i) % 12) + 1; if (!used.has(c)) { n = c; break; } }
+  state.ch1.input = String(n);
+  document.getElementById('ch1-input').value = String(n);
+}
+
+function setMode(mode) {
+  if (state.activeList && mode !== 'full') {
+    if (!confirm('A list is in progress. Discard it?')) { document.getElementById('mode-select').value = 'full'; return; }
+    state.activeList = null;
+  }
+  state.mode = mode;
+  document.getElementById('mode-select').value = mode;
+  document.getElementById('present-btn').textContent = mode === 'full' ? 'Start List' : 'Present List';
+  document.getElementById('instruct-btn').style.display = mode === 'full' ? '' : 'none';
+  renderWordPanel();
+}
+
+function effectiveVoice() {
+  const p = getCurrentPatient();
+  return (p && p.voice) ? p.voice : state.voice;
+}
+
+function populateVoiceSelects() {
+  const sel = document.getElementById('voice-select');
+  const p = getCurrentPatient();
+  const locked = !!(p && p.voice);
+  sel.innerHTML = Object.entries(VOICE_LABELS).map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  sel.value = effectiveVoice();
+  sel.disabled = locked;
+  document.getElementById('voice-lock').textContent = locked ? '(set by this case)' : '';
+  const bsel = document.getElementById('browser-voice-select');
+  const voices = (window.speechSynthesis ? speechSynthesis.getVoices() : []).filter(v => /^en/i.test(v.lang));
+  const rank = v => /NZ/i.test(v.lang) ? 0 : /AU/i.test(v.lang) ? 1 : /GB/i.test(v.lang) ? 2 : 3;
+  voices.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  bsel.innerHTML = voices.length ? voices.map(v => `<option value="${v.voiceURI}">${v.name} (${v.lang})</option>`).join('')
+                                 : '<option value="">Default voice</option>';
+  if (state.browserVoiceURI && voices.some(v => v.voiceURI === state.browserVoiceURI)) bsel.value = state.browserVoiceURI;
+  else state.browserVoiceURI = bsel.value;
+  bsel.style.display = effectiveVoice() === 'browser' ? '' : 'none';
+}
+
+function speakResponse(text) {
+  if (!text) return Promise.resolve();
+  const voice = effectiveVoice();
+  if (voice === 'female' || voice === 'male') {
+    return new Promise(resolve => {
+      const a = new Audio(`audio/${voice}/${cvcSlug(text)}.mp3`);
+      a.onended = resolve; a.onerror = () => { speakBrowser(text).then(resolve); };
+      a.play().catch(() => speakBrowser(text).then(resolve));
+    });
+  }
+  return speakBrowser(text);
+}
+
+function speakBrowser(text) {
+  return new Promise(resolve => {
+    if (!window.speechSynthesis) return resolve();
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const v = speechSynthesis.getVoices().find(x => x.voiceURI === state.browserVoiceURI);
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-NZ';
+    u.rate = 0.95;
+    u.onend = resolve; u.onerror = resolve;
+    speechSynthesis.speak(u);
+  });
+}
+
+function startList() {
+  const nameInput = document.getElementById('student-name');
+  if (!nameInput.value.trim()) { alert('Please enter your name first.'); nameInput.focus(); return; }
+  const patient = getCurrentPatient();
+  if (!patient) { alert('Please select a patient first.'); return; }
+  if (state.activeList && !confirm('A list is in progress. Start again with a new list?')) return;
+  const pres = computePresentation();
+  const listNo = currentListNo();
+  state.activeList = {
+    listNo, pres, responses: null,
+    ratings: Array(10).fill(null), heard: Array(10).fill(''), presented: Array(10).fill(0),
+    alerted: false, encouragedMidList: false,
+  };
+  state.lastReview = null;
+  renderWordPanel();
+  document.getElementById('word-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function ensureResponses() {
+  const L = state.activeList;
+  if (L.responses) return;
+  const patient = getCurrentPatient();
+  L.responses = buildListResponses(L.listNo, L.pres.score, {
+    alerted: L.alerted,
+    guessInstructed: state.instructions.guess,
+    guessing: (patient && patient.guessing) || 'normal',
+  });
+}
+
+async function presentWord(i) {
+  const L = state.activeList;
+  if (!L) return;
+  ensureResponses();
+  L.presented[i]++;
+  const row = document.querySelector(`#word-rows tr[data-i="${i}"]`);
+  const status = row.querySelector('.wp-status');
+  status.textContent = '…';
+  row.querySelectorAll('button').forEach(b => b.disabled = true);
+  await new Promise(r => setTimeout(r, 650));
+  const resp = L.responses[i].response;
+  status.textContent = resp.text ? '🔊' : '(no response)';
+  await speakResponse(resp.text);
+  status.textContent = resp.text ? '✓ responded' : '(no response)';
+  row.querySelectorAll('button').forEach(b => b.disabled = false);
+  const heard = row.querySelector('.wp-heard');
+  if (document.activeElement !== heard) heard.focus();
+  renderWordPanelFooter();
+}
+
+function alertPatient() {
+  const L = state.activeList;
+  if (!L) return;
+  if (L.presented.some(n => n > 0)) { alert('The list has already started.'); return; }
+  L.alerted = true;
+  document.getElementById('alert-btn').classList.add('done');
+  document.getElementById('alert-btn').textContent = '🔔 Patient alerted';
+}
+
+function openInstructions() {
+  document.getElementById('instruct-text').value = state.instructions.text;
+  document.getElementById('instruct-overlay').classList.remove('hidden');
+  setTimeout(() => document.getElementById('instruct-text').focus(), 50);
+}
+
+function saveInstructions() {
+  const text = document.getElementById('instruct-text').value.trim();
+  const parsed = parseInstructions(text);
+  state.instructions = { text, ...parsed, given: !!text };
+  document.getElementById('instruct-overlay').classList.add('hidden');
+  const L = state.activeList;
+  // Re-encouraging a reluctant guesser mid-list: the rest of the list is answered as a willing guesser
+  if (L && L.responses && parsed.guess) {
+    const patient = getCurrentPatient();
+    const firstUnheard = L.presented.findIndex(n => n === 0);
+    if (firstUnheard >= 0) {
+      const fresh = buildListResponses(L.listNo, L.pres.score, { alerted: true, guessInstructed: true, guessing: 'normal' });
+      // keep the planned phoneme counts so the curve still sets the score; only re-decide withheld words
+      for (let i = firstUnheard; i < 10; i++) {
+        const old = L.responses[i];
+        if (old.response.kind === 'withheld') {
+          const k = old.plannedK;
+          L.responses[i] = { word: old.word, k, points: WORD_POINTS[k], response: responseFor(old.word, k), reason: 'encouraged mid-list', plannedK: k };
+        }
+      }
+      L.encouragedMidList = true;
+    }
+  }
+  document.getElementById('instruct-btn').classList.toggle('done', state.instructions.given);
+  renderWordPanelFooter();
+}
+
+function rateWord(i, k) {
+  const L = state.activeList; if (!L) return;
+  L.ratings[i] = k;
+  const row = document.querySelector(`#word-rows tr[data-i="${i}"]`);
+  row.querySelectorAll('.wp-rate').forEach(b => b.classList.toggle('on', +b.dataset.k === k));
+  row.querySelector('.wp-pts').textContent = WORD_POINTS[k];
+  renderWordPanelFooter();
+}
+
+function studentTotal(L) { return L.ratings.reduce((s, k) => s + (k == null ? 0 : WORD_POINTS[k]), 0); }
+
+function saveListScore() {
+  const L = state.activeList; if (!L) return;
+  if (L.ratings.some(k => k == null)) { alert('Score all 10 words first (use 0/3 for no response).'); return; }
+  ensureResponses();
+  const truth = L.responses.reduce((s, r) => s + r.points, 0);
+  const student = studentTotal(L);
+  const ear = getTransducerInfo(state.ch1.transducer).ear;
+  const reused = state.presentations.some(p => p.ear === L.pres.ear && p.list === L.listNo);
+  const reasons = {};
+  L.responses.forEach(r => { if (r.reason) reasons[r.reason] = (reasons[r.reason] || 0) + 1; });
+  const notBits = [`Patient's true score ${truth}%`];
+  if (student !== truth) notBits.push(`you scored ${student}%`);
+  for (const [r, n] of Object.entries(reasons)) notBits.push(`${r}${n > 1 ? ' ×' + n : ''}`);
+  if (truth < L.pres.score) notBits.push(`would have been ${L.pres.score}%`);
+  if (reused) notBits.push(`list ${L.listNo} reused on this ear`);
+  if (L.pres.notes) notBits.unshift(L.pres.notes);
+  state.presentations.push({
+    ear: L.pres.ear, transducer: L.pres.transducer, level: L.pres.level, masking: L.pres.masking,
+    list: L.listNo, mode: 'full', score: student, trueScore: truth,
+    notes: notBits.join('; '), rowClass: L.pres.rowClass,
+  });
+  state.lastReview = { listNo: L.listNo, responses: L.responses, ratings: L.ratings, heard: L.heard, truth, student };
+  state.activeList = null;
+  advanceListSelect();
+  renderTable();
+  updateMaskingBadge();
+  if (state.showGraphs) drawGraphs();
+  renderWordPanel();
+}
+
+function cancelList() {
+  if (state.activeList && state.activeList.presented.some(n => n) && !confirm('Discard this list?')) return;
+  state.activeList = null;
+  renderWordPanel();
+}
+
+const KIND_LABEL = { correct: '', substitution: 'substitution', omission: 'omission', partial: 'partial', wrong: 'wrong word', none: 'no response', pardon: 'asked pardon', withheld: 'declined to guess', missed: 'not ready' };
+
+function renderWordPanel() {
+  const panel = document.getElementById('word-panel');
+  panel.classList.toggle('visible', state.mode === 'full');
+  if (state.mode !== 'full') return;
+  populateVoiceSelects();
+  const L = state.activeList;
+  const head = document.getElementById('word-head');
+  const body = document.getElementById('word-rows');
+  const review = document.getElementById('word-review');
+  document.getElementById('alert-btn').style.display = L ? '' : 'none';
+  if (!L) {
+    head.textContent = 'Choose the ear, level, masking and CVC list, then press Start List.';
+    body.innerHTML = '';
+    renderReview();
+    document.getElementById('word-foot').innerHTML = '';
+    return;
+  }
+  review.innerHTML = '';
+  const P = L.pres;
+  head.innerHTML = `<strong>CVC List ${L.listNo}</strong> — ${P.ear} ${P.transducer}, ${P.level} dB HL${P.masking !== '--' ? `, masking ${P.masking} dB HL` : ''}. Present each word, write what the patient said, then score it.`;
+  const alertBtn = document.getElementById('alert-btn');
+  alertBtn.classList.toggle('done', L.alerted);
+  alertBtn.textContent = L.alerted ? '🔔 Patient alerted' : '🔔 Alert patient (“Ready…”)';
+  const words = window.CVC_DATA.lists[L.listNo - 1];
+  body.innerHTML = words.map((w, i) => `
+    <tr data-i="${i}">
+      <td class="wp-n">${i + 1}</td>
+      <td><button class="wp-word">${w}</button></td>
+      <td class="wp-status"></td>
+      <td><input class="wp-heard" type="text" placeholder="What did they say?" value="${L.heard[i].replace(/"/g, '&quot;')}"></td>
+      <td class="wp-rates">${[0, 1, 2, 3].map(k => `<button class="wp-rate${L.ratings[i] === k ? ' on' : ''}" data-k="${k}">${k}/3</button>`).join('')}</td>
+      <td class="wp-pts">${L.ratings[i] == null ? '' : WORD_POINTS[L.ratings[i]]}</td>
+    </tr>`).join('');
+  body.querySelectorAll('tr').forEach(tr => {
+    const i = +tr.dataset.i;
+    tr.querySelector('.wp-word').addEventListener('click', () => presentWord(i));
+    tr.querySelector('.wp-heard').addEventListener('input', e => { L.heard[i] = e.target.value; });
+    tr.querySelector('.wp-heard').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { const next = body.querySelector(`tr[data-i="${i + 1}"] .wp-word`); if (next) next.focus(); }
+    });
+    tr.querySelectorAll('.wp-rate').forEach(b => b.addEventListener('click', () => rateWord(i, +b.dataset.k)));
+  });
+  renderWordPanelFooter();
+}
+
+function renderWordPanelFooter() {
+  const L = state.activeList;
+  const foot = document.getElementById('word-foot');
+  if (!L) { foot.innerHTML = ''; return; }
+  const n = L.ratings.filter(k => k != null).length;
+  const tips = [];
+  if (state.hintsOn) {
+    const ins = state.instructions;
+    tips.push(ins.given ? `Instructions: repeat ${ins.repeat ? '✓' : '✗'}, guessing ${ins.guess ? '✓' : '✗'}` : 'No instructions given yet');
+    if (!L.alerted && !L.presented.some(x => x)) tips.push('Patient not alerted for this list');
+  }
+  foot.innerHTML = `<span>Scored ${n}/10 — total <strong>${studentTotal(L)}%</strong></span>
+    ${tips.length ? `<span class="wp-tip">${tips.join(' · ')}</span>` : ''}
+    <span style="flex:1"></span>
+    <button id="cancel-list-btn" class="btn-secondary">Cancel list</button>
+    <button id="save-list-btn" class="btn-primary" ${n < 10 ? 'disabled' : ''}>Save score → plot</button>`;
+  document.getElementById('save-list-btn').addEventListener('click', saveListScore);
+  document.getElementById('cancel-list-btn').addEventListener('click', cancelList);
+}
+
+function renderReview() {
+  const box = document.getElementById('word-review');
+  const R = state.lastReview;
+  if (!R) { box.innerHTML = ''; return; }
+  if (!state.hintsOn) {
+    box.innerHTML = `<div class="wp-saved">List ${R.listNo} saved: <strong>${R.student}%</strong>. Turn Hints on to check your scoring against what the patient said.</div>`;
+    return;
+  }
+  box.innerHTML = `<div class="wp-saved">List ${R.listNo}: you scored <strong>${R.student}%</strong>; patient's true score <strong>${R.truth}%</strong>.</div>
+    <table class="wp-review-table"><thead><tr><th>Word</th><th>Patient said</th><th>You wrote</th><th>True</th><th>You</th><th></th></tr></thead><tbody>
+    ${R.responses.map((r, i) => `<tr class="${R.ratings[i] !== r.k ? 'wp-miss' : ''}"><td>${r.word}</td><td>${r.response.text || '—'}</td>
+      <td>${(R.heard[i] || '').replace(/</g, '&lt;')}</td><td>${r.k}/3</td><td>${R.ratings[i]}/3</td>
+      <td class="wp-why">${[KIND_LABEL[r.response.kind], r.response.pos ? `(${{ I: 'initial', V: 'vowel', F: 'final' }[r.response.pos]}${r.response.kind === 'partial' ? ' kept' : ''})` : '', r.reason].filter(Boolean).join(' ')}</td></tr>`).join('')}
+    </tbody></table>`;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -975,7 +1493,7 @@ function renderTable() {
   notesCol.style.display = state.hintsOn ? '' : 'none';
 
   if (state.presentations.length === 0) {
-    const cols = state.hintsOn ? 7 : 6;
+    const cols = state.hintsOn ? 8 : 7;
     tbody.innerHTML = `<tr><td colspan="${cols}" style="color:#555;font-style:italic">No presentations yet</td></tr>`;
     return;
   }
@@ -984,6 +1502,7 @@ function renderTable() {
       <td>${i + 1}</td>
       <td>${p.ear}</td>
       <td>${p.transducer}</td>
+      <td>${p.list || ''}</td>
       <td>${p.level}</td>
       <td>${p.masking}</td>
       <td class="score-cell">${p.score}%</td>
@@ -1254,6 +1773,8 @@ function loadPatientForEdit(id) {
   if (!p) return;
   state.editingPatientId = id;
   document.getElementById('edit-name').value = p.name;
+  document.getElementById('edit-voice').value = p.voice || '';
+  document.getElementById('edit-guessing').value = p.guessing || 'normal';
 
   for (const side of ['right', 'left']) {
     const earKey = side + 'Ear';
@@ -1315,6 +1836,9 @@ function savePatient() {
     state.editingPatientId = newId;
   }
   p.name = document.getElementById('edit-name').value || 'Unnamed';
+  const v = document.getElementById('edit-voice').value, g = document.getElementById('edit-guessing').value;
+  if (v) p.voice = v; else delete p.voice;
+  if (g === 'reluctant') p.guessing = g; else delete p.guessing;
   for (const side of ['right', 'left']) {
     const earKey = side + 'Ear';
     p[earKey].dataPoints = readDataPoints(side);
@@ -1403,6 +1927,16 @@ function denormaliseCompactEar(arr) {
   return { bestBC, bestAC, largestABGap, piMax, score90, dataPoints };
 }
 
+// Optional 5th element of the compact link: 'f'/'m' = fixed voice, 'r' = reluctant guesser.
+function encodePatientFlags(p) {
+  const e = patientExtras(p);
+  return (e.voice ? e.voice[0] : '') + (e.guessing === 'reluctant' ? 'r' : '');
+}
+function decodePatientFlags(flags) {
+  if (typeof flags !== 'string') return {};
+  return patientExtras({ voice: flags.includes('f') ? 'female' : flags.includes('m') ? 'male' : '', guessing: flags.includes('r') ? 'reluctant' : 'normal' });
+}
+
 function exportPatientAsLink() {
   const patient = getActivePatient();
   if (!patient) { showAdminMsg('No active case to export.'); return; }
@@ -1412,6 +1946,8 @@ function exportPatientAsLink() {
     compactEar(normaliseEar(patient.rightEar)),
     compactEar(normaliseEar(patient.leftEar)),
   ];
+  const flags = encodePatientFlags(patient);
+  if (flags) compact.push(flags);
   const json = JSON.stringify(compact);
   const encoded = encodeBase64Url(json);
   const url = `${location.origin}${location.pathname}?case=${encoded}`;
@@ -1437,12 +1973,13 @@ function importPatientFromLink() {
     if (p === null || typeof p !== 'object') throw new Error('Invalid case data');
     let patient;
     if (Array.isArray(p)) {
-      const [id, name, rightEar, leftEar] = p;
+      const [id, name, rightEar, leftEar, flags] = p;
       patient = {
         id:       (typeof id === 'string' && id) ? id : ('p-' + Date.now()),
         name:     typeof name === 'string' ? name : 'Shared Patient',
         rightEar: normaliseEar(denormaliseCompactEar(rightEar)),
         leftEar:  normaliseEar(denormaliseCompactEar(leftEar)),
+        ...decodePatientFlags(flags),
       };
     } else {
       patient = {
@@ -1450,6 +1987,7 @@ function importPatientFromLink() {
         name:     typeof p.name === 'string' ? p.name : 'Shared Patient',
         rightEar: normaliseEar(p.rightEar),
         leftEar:  normaliseEar(p.leftEar),
+        ...patientExtras(p),
       };
     }
     const existingIdx = state.patients.findIndex(x => x.id === patient.id);
@@ -1474,6 +2012,14 @@ function importPatientFromLink() {
 function numOr(v, fallback) {
   const n = parseFloat(v);
   return Number.isFinite(n) ? n : fallback;
+}
+
+// Patient-level options for Full simulation (absent = defaults)
+function patientExtras(p) {
+  const out = {};
+  if (p && (p.voice === 'female' || p.voice === 'male')) out.voice = p.voice;
+  if (p && p.guessing === 'reluctant') out.guessing = 'reluctant';
+  return out;
 }
 
 function normaliseEar(ear) {
@@ -1505,6 +2051,7 @@ function importPatientsFromJSON(json) {
         name:     typeof p.name === 'string' ? p.name : `Patient ${i + 1}`,
         rightEar: normaliseEar(p.rightEar),
         leftEar:  normaliseEar(p.leftEar),
+        ...patientExtras(p),
       };
     });
 
@@ -1566,6 +2113,10 @@ document.getElementById('ch1-input').addEventListener('change', (e) => {
 
 document.getElementById('patient-select').addEventListener('change', (e) => {
   state.currentPatientId = e.target.value || null;
+  state.activeList = null; state.lastReview = null;
+  state.instructions = { text: '', repeat: false, guess: false, given: false };
+  document.getElementById('instruct-btn').classList.remove('done');
+  renderWordPanel();
   updateMaskingBadge();
   if (state.showGraphs) drawGraphs();
   maybeAutoStartTimer();
@@ -1576,6 +2127,14 @@ document.getElementById('student-name').addEventListener('input', maybeAutoStart
 document.getElementById('start-btn').addEventListener('click', toggleTimer);
 
 document.getElementById('present-btn').addEventListener('click', presentList);
+document.getElementById('mode-select').addEventListener('change', e => setMode(e.target.value));
+document.getElementById('instruct-btn').addEventListener('click', openInstructions);
+document.getElementById('instruct-ok-btn').addEventListener('click', saveInstructions);
+document.getElementById('instruct-cancel-btn').addEventListener('click', () => document.getElementById('instruct-overlay').classList.add('hidden'));
+document.getElementById('alert-btn').addEventListener('click', alertPatient);
+document.getElementById('voice-select').addEventListener('change', e => { state.voice = e.target.value; populateVoiceSelects(); });
+document.getElementById('browser-voice-select').addEventListener('change', e => { state.browserVoiceURI = e.target.value; });
+if (window.speechSynthesis) speechSynthesis.addEventListener('voiceschanged', () => { if (state.mode === 'full') populateVoiceSelects(); });
 
 document.getElementById('show-graphs-btn').addEventListener('click', () => {
   const sec = document.getElementById('graphs-section');
@@ -1621,6 +2180,7 @@ document.getElementById('hints-btn').addEventListener('click', () => {
   btn.classList.toggle('off', !state.hintsOn);
   renderTable();
   updateMaskingBadge();
+  if (state.mode === 'full') { renderReview(); renderWordPanelFooter(); }
 });
 
 document.getElementById('masking-on-btn').addEventListener('click', () => {
@@ -1752,10 +2312,10 @@ function doPrint() {
 
   // Table rows — always include notes for print
   const tableRows = state.presentations.length === 0
-    ? '<tr><td colspan="7" style="color:#888;font-style:italic">No presentations</td></tr>'
+    ? '<tr><td colspan="8" style="color:#888;font-style:italic">No presentations</td></tr>'
     : state.presentations.map((p, i) => `
         <tr>
-          <td>${i + 1}</td><td>${p.ear}</td><td>${p.transducer}</td>
+          <td>${i + 1}</td><td>${p.ear}</td><td>${p.transducer}</td><td>${p.list || ''}</td>
           <td>${p.level}</td><td>${p.masking}</td>
           <td><strong>${p.score}%</strong></td><td>${p.notes}</td>
         </tr>`).join('');
@@ -1779,7 +2339,7 @@ function doPrint() {
     </div>
     <table>
       <thead>
-        <tr><th>#</th><th>Ear</th><th>Transducer</th><th>Level (dB HL)</th>
+        <tr><th>#</th><th>Ear</th><th>Transducer</th><th>List</th><th>Level (dB HL)</th>
             <th>Masking (dB HL)</th><th>Score</th><th>Notes</th></tr>
       </thead>
       <tbody>${tableRows}</tbody>
@@ -1830,6 +2390,7 @@ function init() {
         name:     typeof p.name === 'string' ? p.name : `Patient ${i + 1}`,
         rightEar: normaliseEar(p.rightEar),
         leftEar:  normaliseEar(p.leftEar),
+        ...patientExtras(p),
       }));
       setPatientSource('file');
       renderPatientDropdown();
