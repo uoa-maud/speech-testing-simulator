@@ -606,12 +606,13 @@ canvas.pi-graph { background: #f8f0ee; display: block; width: 100%; }
       <div class="name-row">
         <label>Name:</label>
         <input type="text" id="edit-name" placeholder="Patient name">
-        <label style="margin-left:14px">Voice (full simulation):</label>
-        <select id="edit-voice">
-          <option value="">Student chooses</option>
-          <option value="female">Recorded – female (fixed)</option>
-          <option value="male">Recorded – male (fixed)</option>
+        <label style="margin-left:14px">Sex (voice):</label>
+        <select id="edit-sex">
+          <option value="">Not set</option>
+          <option value="female">Female</option>
+          <option value="male">Male</option>
         </select>
+        <label style="margin-left:14px" title="Exams: everyone hears the same recorded voice"><input type="checkbox" id="edit-voice-locked"> Recorded voice only</label>
         <label style="margin-left:14px">Guessing:</label>
         <select id="edit-guessing">
           <option value="normal">Guesses when told to</option>
@@ -1151,26 +1152,56 @@ function setMode(mode) {
   renderWordPanel();
 }
 
+// Browser voices don't report a gender: guess from the name.
+const FEMALE_VOICE_NAMES = /female|woman|karen|moira|tessa|samantha|victoria|fiona|serena|kate|catherine|susan|zira|hazel|libby|sonia|molly|natasha|clara|emily|aria|jenny|michelle|ava|allison|martha|isabella|annette|elsie|hayley|maisie|sara|veena|neerja|heera|kathy|shelley|sandy|flo|grandma|nicky|zoe|joanna|amy|emma|olivia|ruby|salli|kimberly|ivy|kendra/i;
+const MALE_VOICE_NAMES = /\bmale\b|\bman\b|daniel|arthur|oliver|fred|alex|\btom\b|aaron|gordon|\blee\b|rishi|george|ryan|thomas|mitchell|william|guy|christopher|eric|roger|steffan|brian|liam|\bken\b|connor|duncan|\bmark\b|david|james|elliot|andrew|brandon|reed|rocko|eddy|grandpa|ralph|albert|junior|matthew|joey|justin|kevin|russell|geraint|prabhat|ravi/i;
+function guessVoiceSex(v) {
+  const n = v.name;
+  if (/female/i.test(n)) return 'female';
+  if (/\bmale\b/i.test(n)) return 'male';
+  if (FEMALE_VOICE_NAMES.test(n)) return 'female';
+  if (MALE_VOICE_NAMES.test(n)) return 'male';
+  return '';
+}
+
+function patientVoiceInfo() {
+  const e = patientExtras(getCurrentPatient());
+  return { sex: e.sex || '', locked: !!e.voiceLocked };
+}
+
+// 'female' | 'male' (recorded clips) or 'browser'
 function effectiveVoice() {
-  const p = getCurrentPatient();
-  return (p && p.voice) ? p.voice : state.voice;
+  const { sex, locked } = patientVoiceInfo();
+  if (locked) return sex || 'female';
+  if (state.voice === 'recorded') return sex || 'female';
+  return state.voice;
 }
 
 function populateVoiceSelects() {
   const sel = document.getElementById('voice-select');
-  const p = getCurrentPatient();
-  const locked = !!(p && p.voice);
-  sel.innerHTML = Object.entries(VOICE_LABELS).map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-  sel.value = effectiveVoice();
+  const { sex, locked } = patientVoiceInfo();
+  const opts = sex
+    ? [['recorded', `Recorded – ${sex}`], ['browser', 'Browser voice (accents vary)']]
+    : [['female', 'Recorded – female'], ['male', 'Recorded – male'], ['browser', 'Browser voice (accents vary)']];
+  if (sex && (state.voice === 'female' || state.voice === 'male')) state.voice = 'recorded';
+  if (!sex && state.voice === 'recorded') state.voice = 'female';
+  if (locked) state.voice = sex ? 'recorded' : 'female';
+  sel.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  sel.value = state.voice;
   sel.disabled = locked;
-  document.getElementById('voice-lock').textContent = locked ? '(set by this case)' : '';
+  document.getElementById('voice-lock').textContent = locked ? '(recorded voice set by this case)' : (sex ? `(${sex} patient)` : '');
+
   const bsel = document.getElementById('browser-voice-select');
   const voices = (window.speechSynthesis ? speechSynthesis.getVoices() : []).filter(v => /^en/i.test(v.lang));
-  const rank = v => /NZ/i.test(v.lang) ? 0 : /AU/i.test(v.lang) ? 1 : /GB/i.test(v.lang) ? 2 : 3;
-  voices.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
-  bsel.innerHTML = voices.length ? voices.map(v => `<option value="${v.voiceURI}">${v.name} (${v.lang})</option>`).join('')
+  const accent = v => /NZ/i.test(v.lang) ? 0 : /AU/i.test(v.lang) ? 1 : /GB/i.test(v.lang) ? 2 : 3;
+  const sexRank = v => !sex ? 0 : guessVoiceSex(v) === sex ? 0 : guessVoiceSex(v) === '' ? 1 : 2;
+  voices.sort((a, b) => sexRank(a) - sexRank(b) || accent(a) - accent(b) || a.name.localeCompare(b.name));
+  const tag = v => { const g = guessVoiceSex(v); return g ? `, ${g}` : ''; };
+  bsel.innerHTML = voices.length ? voices.map(v => `<option value="${v.voiceURI}">${v.name} (${v.lang}${tag(v)})</option>`).join('')
                                  : '<option value="">Default voice</option>';
-  if (state.browserVoiceURI && voices.some(v => v.voiceURI === state.browserVoiceURI)) bsel.value = state.browserVoiceURI;
+  // Keep the student's pick unless it is the wrong sex for this patient
+  const cur = voices.find(v => v.voiceURI === state.browserVoiceURI);
+  if (cur && (!sex || sexRank(cur) < 2)) bsel.value = state.browserVoiceURI;
   else state.browserVoiceURI = bsel.value;
   bsel.style.display = effectiveVoice() === 'browser' ? '' : 'none';
 }
@@ -1773,7 +1804,9 @@ function loadPatientForEdit(id) {
   if (!p) return;
   state.editingPatientId = id;
   document.getElementById('edit-name').value = p.name;
-  document.getElementById('edit-voice').value = p.voice || '';
+  const ex = patientExtras(p);
+  document.getElementById('edit-sex').value = ex.sex || '';
+  document.getElementById('edit-voice-locked').checked = !!ex.voiceLocked;
   document.getElementById('edit-guessing').value = p.guessing || 'normal';
 
   for (const side of ['right', 'left']) {
@@ -1836,8 +1869,10 @@ function savePatient() {
     state.editingPatientId = newId;
   }
   p.name = document.getElementById('edit-name').value || 'Unnamed';
-  const v = document.getElementById('edit-voice').value, g = document.getElementById('edit-guessing').value;
-  if (v) p.voice = v; else delete p.voice;
+  const sx = document.getElementById('edit-sex').value, g = document.getElementById('edit-guessing').value;
+  delete p.voice;
+  if (sx) p.sex = sx; else delete p.sex;
+  if (document.getElementById('edit-voice-locked').checked) p.voiceLocked = true; else delete p.voiceLocked;
   if (g === 'reluctant') p.guessing = g; else delete p.guessing;
   for (const side of ['right', 'left']) {
     const earKey = side + 'Ear';
@@ -1927,14 +1962,19 @@ function denormaliseCompactEar(arr) {
   return { bestBC, bestAC, largestABGap, piMax, score90, dataPoints };
 }
 
-// Optional 5th element of the compact link: 'f'/'m' = fixed voice, 'r' = reluctant guesser.
+// Optional 5th element of the compact link: 'f'/'m' = patient's sex (voice),
+// 'x' = recorded voice only (exams), 'r' = reluctant guesser.
 function encodePatientFlags(p) {
   const e = patientExtras(p);
-  return (e.voice ? e.voice[0] : '') + (e.guessing === 'reluctant' ? 'r' : '');
+  return (e.sex ? e.sex[0] : '') + (e.voiceLocked ? 'x' : '') + (e.guessing === 'reluctant' ? 'r' : '');
 }
 function decodePatientFlags(flags) {
   if (typeof flags !== 'string') return {};
-  return patientExtras({ voice: flags.includes('f') ? 'female' : flags.includes('m') ? 'male' : '', guessing: flags.includes('r') ? 'reluctant' : 'normal' });
+  return patientExtras({
+    sex: flags.includes('f') ? 'female' : flags.includes('m') ? 'male' : '',
+    voiceLocked: flags.includes('x'),
+    guessing: flags.includes('r') ? 'reluctant' : 'normal',
+  });
 }
 
 function exportPatientAsLink() {
@@ -2017,8 +2057,12 @@ function numOr(v, fallback) {
 // Patient-level options for Full simulation (absent = defaults)
 function patientExtras(p) {
   const out = {};
-  if (p && (p.voice === 'female' || p.voice === 'male')) out.voice = p.voice;
-  if (p && p.guessing === 'reluctant') out.guessing = 'reluctant';
+  if (!p) return out;
+  const legacy = (p.voice === 'female' || p.voice === 'male') ? p.voice : '';
+  const sex = (p.sex === 'female' || p.sex === 'male') ? p.sex : legacy;
+  if (sex) out.sex = sex;
+  if (p.voiceLocked === true || legacy) out.voiceLocked = true;
+  if (p.guessing === 'reluctant') out.guessing = 'reluctant';
   return out;
 }
 

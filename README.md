@@ -45,10 +45,11 @@ With **Hints** on, a review table shows what the patient actually said and where
 
 ### Patient options (Admin)
 
-- **Voice**: *Student chooses* (recorded female, recorded male, or any browser voice — useful for accent practice), or fixed to a recorded voice (consistent, for exams).
+- **Sex (voice)**: female or male. Full simulation uses the matching recorded voice, and lists matching browser voices first (browsers don't label voices by sex, so it guesses from the voice's name).
+- **Recorded voice only**: for exams — every student hears the same recorded voice; the voice menu is locked.
 - **Guessing**: *Reluctant guesser* still declines some unsure words after instructions; re-instructing during the list fixes the rest of the list.
 
-Share links carry these as an optional fifth element (`'f'`/`'m'` voice, `'r'` reluctant); older links still work.
+Share links carry these as an optional fifth element (`'f'`/`'m'` sex, `'x'` recorded voice only, `'r'` reluctant); older links still work.
 
 ### Recorded voices
 
