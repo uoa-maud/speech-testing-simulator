@@ -53,4 +53,4 @@ Share links carry these as an optional fifth element (`'f'`/`'m'` sex, `'x'` rec
 
 ### Recorded voices
 
-`audio/female/` and `audio/male/` hold one MP3 per response word (497 each), made with the open-source Kokoro TTS model (British English voices `bf_emma` and `bm_george`, 24 kHz mono, silence trimmed). To add words, regenerate with the same voices so the set stays consistent.
+`audio/female/` and `audio/male/` hold one MP3 per response word (497 each), made with the open-source Kokoro TTS model (British English voices `bf_emma` and `bm_fable` — `bm_george` was replaced because its /p/ and /s/ were unclear; 24 kHz mono, silence trimmed). To add words, regenerate with the same voices so the set stays consistent.
